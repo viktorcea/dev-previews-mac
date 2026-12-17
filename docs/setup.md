@@ -79,3 +79,9 @@ The catalog checks registered directories and immediate children of `~/Developer
 - For each optional job you installed, run `launchctl bootout "gui/$(id -u)/LABEL"` and move its matching `~/Library/LaunchAgents/LABEL.plist` out of that directory. Replace LABEL with `local.devpreviews.mac.menu.login`, `local.devpreviews.mac.index`, `local.devpreviews.mac.registry.backup` or `local.devpreviews.mac.registry.archive` as appropriate.
 - Remove only Serve routes you added, for example `tailscale serve --https=4301 off`. Check `tailscale serve status` afterward.
 - Move the installed app to the Trash. Preserve settings and any recovery keys in Application Support. Logs are in `~/Library/Logs/DevPreviewsMac`.
+
+## Test alongside another menu
+
+Run `open -n "build/Dev Previews Mac.app" --args --test-label` to display **Test** in the menu bar. This only changes the label. Copies of Dev Previews Mac share preferences, the helper and the same login jobs. Use a separate macOS account if you already run this edition. For a completely passive preview, use the [read-only demo](../README.md#try-the-demo).
+
+With no Serve route, a running registered server owned by the local helper gets a loopback link on that Mac. Remote clients and the mobile list never receive this local link. Stop the test project before quitting. Quitting alone leaves its login job enabled.

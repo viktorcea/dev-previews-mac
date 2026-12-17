@@ -31,7 +31,7 @@ The demo opens a read-only window with sample projects. It skips network checks,
 | In the menu | What it tells you |
 | :--- | :--- |
 | **Running** | A server is listening on that port. Open the page to check the actual result. |
-| **Server icon** | Open the private preview through Tailscale Serve. |
+| **Server icon** | Open the private preview through Tailscale Serve, or a managed local server on this Mac. |
 | **Vercel · Netlify · Globe** | Open the live site, even if development has stopped. A globe covers other or unknown hosts. |
 | **Copy** | Save the private link when there’s no live site. With both links, you can copy either from **…**. |
 | **Last known** | The Mac didn’t answer. The menu keeps the last results visible and marks them as stale. |
