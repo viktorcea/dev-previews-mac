@@ -1,0 +1,118 @@
+#!/opt/homebrew/bin/python3
+"""Serve the read-only Dev Previews index on the preview host's loopback interface."""
+from html import escape
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+from string import Template
+import subprocess
+from urllib.parse import urlsplit
+
+PORT = 4385
+MENU = Path.home() / "Applications/Dev Previews Mac.app/Contents/MacOS/DevPreviews"
+SUPPORT = Path(__file__).parent
+TEMPLATE = Template((SUPPORT / "preview-index.html").read_text(encoding="utf-8"))
+TOUCH_ICON = (SUPPORT / "apple-touch-icon.png").read_bytes()
+ICONS = {
+    "/favicon.ico": ((SUPPORT / "favicon.ico").read_bytes(), "image/vnd.microsoft.icon"),
+    "/favicon.png": ((SUPPORT / "favicon.png").read_bytes(), "image/png"),
+    "/apple-touch-icon.png": (TOUCH_ICON, "image/png"),
+    "/apple-touch-icon-180x180.png": (TOUCH_ICON, "image/png"),
+    "/apple-touch-icon-precomposed.png": (TOUCH_ICON, "image/png"),
+}
+for size in (120, 152, 167):
+    filename = f"apple-touch-icon-{size}x{size}.png"
+    ICONS[f"/{filename}"] = ((SUPPORT / filename).read_bytes(), "image/png")
+VERCEL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 1.608 12 20.784H0Z"/></svg>'
+
+
+NETLIFY_ICON = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true">'
+    '<path d="M9 12 20.5 8.2 24 12 20.5 15.8Z M8 10.9V4L12 0 15.5 3.5Z '
+    'M8 13.1V20L12 24 15.5 20.5Z M0 12 3.5 8.5 7 12 3.5 15.5Z"/></svg>'
+)
+GLOBE_ICON = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2">'
+    '<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/>'
+    '<path d="M2 12H22"/></g></svg>'
+)
+LIVE_ICONS = {"vercel": VERCEL_ICON, "netlify": NETLIFY_ICON}
+
+
+def render_row(row):
+    name = escape(row["name"], quote=True)
+    private_url = row["privateURL"]
+    port = urlsplit(private_url).port
+    port_label = f'<span class="port">{port}</span>' if port else ""
+    live_url = row.get("liveURL")
+    live_link = ""
+    if live_url:
+        # --mobile-status resolves provider defaults for both interfaces.
+        icon = LIVE_ICONS.get(row.get("hostingProvider"), GLOBE_ICON)
+        live_link = (
+            f'<a class="live" href="{escape(live_url, quote=True)}" '
+            f'aria-label="Open live site for {name}" title="Open live site">'
+            f'{icon}</a>'
+        )
+    return (
+        '<li class="row">'
+        f'<a class="preview" href="{escape(private_url, quote=True)}">'
+        '<span class="dot" aria-hidden="true"></span>'
+        f'<span class="name">{name}</span>{port_label}</a>'
+        f'{live_link}</li>'
+    )
+
+
+class PreviewIndex(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.respond(send_body=True)
+
+    def do_HEAD(self):
+        self.respond(send_body=False)
+
+    def respond(self, send_body):
+        path = urlsplit(self.path).path
+        if path in ICONS:
+            icon, content_type = ICONS[path]
+            self.respond_with(200, icon, content_type, "public, max-age=86400", send_body)
+            return
+        if path != "/":
+            self.send_error(404)
+            return
+
+        try:
+            report = subprocess.run(
+                [str(MENU), "--mobile-status"], check=True, capture_output=True, timeout=25
+            )
+            rows = json.loads(report.stdout)
+            count = f"{len(rows)} running"
+            if rows:
+                content = '<ul aria-label="Running previews">' + "".join(map(render_row, rows)) + "</ul>"
+            else:
+                content = '<p class="empty">No preview servers are running.</p>'
+            status = 200
+        except (subprocess.SubprocessError, OSError, ValueError):
+            self.log_error("Could not load the local preview status")
+            count = "Status unavailable"
+            content = '<p class="empty">Could not load the previews. Try refreshing the list.</p>'
+            status = 503
+
+        body = TEMPLATE.substitute(count=count, content=content).encode("utf-8")
+        self.respond_with(status, body, "text/html; charset=utf-8", "no-store", send_body)
+
+    def respond_with(self, status, body, content_type, cache_control, send_body):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        if send_body:
+            self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    with HTTPServer(("127.0.0.1", PORT), PreviewIndex) as server:
+        server.serve_forever()

@@ -1,0 +1,249 @@
+#!/opt/homebrew/bin/python3
+"""Manage the registered user LaunchAgents on a preview host."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+SUPPORT = Path.home() / "Library/Application Support/Dev Previews Mac"
+AGENTS = Path.home() / "Library/LaunchAgents"
+LOGS = Path.home() / "Library/Logs/DevPreviewsMac"
+RUNNER = SUPPORT / "Dev Previews Host.app/Contents/MacOS/DevPreviewsHost"
+UID = os.getuid()
+DOMAIN = f"gui/{UID}"
+LAUNCHCTL = "/bin/launchctl"
+
+
+def run(*args, check=True):
+    return subprocess.run(args, capture_output=True, text=True, timeout=15, check=check)
+
+
+def label(port):
+    return f"local.devpreviews.mac.server.{port}"
+
+
+def definition(port):
+    return AGENTS / f"{label(port)}.plist"
+
+
+def service(port):
+    return f"{DOMAIN}/{label(port)}"
+
+
+def projects():
+    registry = json.loads((SUPPORT / "projects.json").read_text())
+    if not isinstance(registry, list):
+        raise ValueError("Expected a list of projects")
+    result = {}
+    for project in registry:
+        port = project.get("port")
+        if type(port) is not int or not 1 <= port <= 65535 or port in result or port == 4385:
+            raise ValueError("Duplicate, invalid or reserved port")
+        command = project.get("command")
+        if not isinstance(command, list) or not command or not all(isinstance(s, str) for s in command):
+            raise ValueError("Expected a command array")
+        if not all(Path(s).is_absolute() for s in (project["directory"], project["volume"], command[0])):
+            raise ValueError("Use absolute paths for the directory, volume and command")
+        result[port] = project
+    return result
+
+
+def job(port):
+    result = run(LAUNCHCTL, "print", service(port), check=False)
+    if result.returncode:
+        return None
+    pid = re.search(r"^\s*pid = ([0-9]+)\s*$", result.stdout, re.MULTILINE)
+    return int(pid[1]) if pid else 0
+
+
+def listeners():
+    result = run("/usr/sbin/lsof", "-nP", "-a", "-i4TCP", "-sTCP:LISTEN", "-Fpn", check=False)
+    if result.returncode not in (0, 1):
+        raise RuntimeError(result.stderr.strip() or "Could not inspect local listeners.")
+    ports = {}
+    pid = None
+    for line in result.stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith(("n127.0.0.1:", "n*:")) and pid:
+            ports.setdefault(int(line.rsplit(":", 1)[-1]), set()).add(pid)
+    return ports
+
+
+def same_job(listener, pid):
+    try:
+        return bool(pid) and os.getpgid(listener) == os.getpgid(pid)
+    except ProcessLookupError:
+        return False
+
+
+def ready_directory(project):
+    volume = Path(project["volume"])
+    directory = Path(project["directory"])
+    return volume.is_mount() and (directory / "package.json").is_file()
+
+
+def shared_path(project):
+    name = project.get("shareName")
+    root = project.get("shareRoot")
+    if not name or not root or not Path(root).is_absolute():
+        return None
+    try:
+        return [name, *Path(project["directory"]).resolve().relative_to(Path(root).resolve()).parts]
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def status(registry):
+    ports = listeners()
+    rows = []
+    for port, project in registry.items():
+        pid = job(port)
+        bound = ports.get(port, set())
+        provider = project.get("hostingProvider")
+        rows.append({
+            "port": port,
+            "name": project["name"],
+            "liveURL": project.get("liveURL"),
+            "hostingProvider": provider if isinstance(provider, str) or provider is None else "other",
+            "directory": project.get("directory"),
+            "sharedPath": shared_path(project),
+            "mobile": project.get("mobile") is True,
+            "enabled": definition(port).is_file(),
+            "loaded": pid is not None,
+            "holdingPort": bool(bound),
+            "ownsPort": bool(bound) and all(same_job(listener, pid) for listener in bound),
+            "waitingForStorage": not ready_directory(project),
+        })
+    print(json.dumps(rows))
+
+
+def write_definition(port):
+    if not RUNNER.is_file():
+        raise RuntimeError("The Dev Previews Host app is unavailable.")
+    AGENTS.mkdir(mode=0o700, exist_ok=True)
+    LOGS.mkdir(mode=0o700, exist_ok=True)
+    logfile = LOGS / f"managed-{port}.log"
+    with os.fdopen(os.open(logfile, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600), "a"):
+        pass
+    payload = {
+        "Label": label(port),
+        "ProgramArguments": [str(RUNNER), str(port)],
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "ThrottleInterval": 20,
+        "StandardOutPath": str(logfile),
+        "StandardErrorPath": str(logfile),
+    }
+    with tempfile.NamedTemporaryFile(dir=AGENTS, prefix=".devpreviews-", delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            plistlib.dump(payload, handle)
+            handle.flush()
+            os.replace(temporary, definition(port))
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def assert_port_available(port, pid):
+    if any(not same_job(listener, pid) for listener in listeners().get(port, set())):
+        raise RuntimeError(f"Port {port} is in use by a process outside Dev Previews.")
+
+
+def start(port):
+    pid = job(port)
+    assert_port_available(port, pid)
+    path = definition(port)
+    was_enabled = path.is_file()
+    if not was_enabled:
+        write_definition(port)
+    try:
+        if pid is None:
+            run(LAUNCHCTL, "enable", service(port))
+            run(LAUNCHCTL, "bootstrap", DOMAIN, str(path))
+        elif pid == 0:
+            run(LAUNCHCTL, "kickstart", service(port))
+    except Exception:
+        if not was_enabled:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def stop(port):
+    if job(port) is not None:
+        run(LAUNCHCTL, "bootout", service(port))
+    definition(port).unlink(missing_ok=True)
+
+
+def restart(port):
+    pid = job(port)
+    assert_port_available(port, pid)
+    if pid is None:
+        start(port)
+        return
+    # Bootout terminates the job's process group before it can be loaded again.
+    run(LAUNCHCTL, "bootout", service(port))
+    for _ in range(30):
+        if not listeners().get(port):
+            start(port)
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"Port {port} did not become free. The project remains enabled for login.")
+
+
+def launch(port, project):
+    if not ready_directory(project):
+        print(f"Waiting for {project['volume']} and the project folder.", flush=True)
+        while not ready_directory(project):
+            time.sleep(5)
+    assert_port_available(port, None)
+    os.chdir(project["directory"])
+    environment = dict(os.environ, PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    environment.update(project.get("environment", {}))
+    argv = project["command"]
+    print(f"Starting {project['name']} on port {port}.", flush=True)
+    os.execve(argv[0], argv, environment)
+
+
+def main():
+    registry = projects()
+    args = sys.argv[1:]
+    if args == ["status"]:
+        status(registry)
+        return
+    if len(args) != 2 or args[0] not in ("start", "stop", "restart", "run"):
+        raise RuntimeError("Usage: previewctl status | start PORT | stop PORT | restart PORT")
+    action, port_text = args
+    if not port_text.isascii() or not port_text.isdigit() or int(port_text) not in registry:
+        raise RuntimeError("This port is not registered with Dev Previews.")
+    port = int(port_text)
+    project = registry[port]
+    if action == "run":
+        launch(port, project)
+        return
+    run(LAUNCHCTL, "print", DOMAIN)
+    with (SUPPORT / f"{label(port)}.lock").open("a") as control_lock:
+        fcntl.flock(control_lock, fcntl.LOCK_EX)
+        if action == "stop":
+            stop(port)
+        elif action == "start":
+            start(port)
+        else:
+            restart(port)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        print(error.stderr.strip() or str(error), file=sys.stderr)
+        sys.exit(1)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)

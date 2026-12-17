@@ -1,0 +1,13 @@
+[
+  {
+    "port": 4301,
+    "name": "Example Vite site",
+    "directory": "/Users/example/Developer/example-site",
+    "volume": "/",
+    "mobile": false,
+    "command": ["/opt/homebrew/bin/npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4301", "--strictPort"],
+    "environment": {
+      "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS": "example-host.example-tailnet.ts.net"
+    }
+  }
+]
