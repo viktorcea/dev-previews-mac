@@ -52,3 +52,20 @@ for (optIn, funnel, expected) in [(true, false, 1), (false, false, 0), (true, tr
 precondition(!StatusClient.isValidTarget("-option@example"))
 precondition(!StatusClient.isValidTarget("user@example\n"))
 precondition(StatusClient.isValidTarget("user@host.example"))
+
+let share = URL(string: "smb://studio.example/Design%20Team")!
+precondition(ProjectFolder.matches(URL(string: "smb://user@STUDIO.example./design%20team/")!, share: share))
+precondition(!ProjectFolder.matches(URL(string: "smb://studio.example/Other")!, share: share))
+precondition(!ProjectFolder.matches(URL(string: "smb://other.example/Design%20Team")!, share: share))
+precondition(ProjectFolder(directory: nil, sharedPath: ["Team", ".."], remoteHost: "studio.example") == nil)
+for owned in [true, false] {
+    var row = inputRows[0]
+    row["holdingPort"] = true
+    row["ownsPort"] = owned
+    let json = try JSONSerialization.data(withJSONObject: [row])
+    let local = try report(["null", "p42\ncnode\nn127.0.0.1:5000", "", String(decoding: json, as: UTF8.self)]).previews[0]
+    precondition(local.openURL(isLocal: true)?.absoluteString == (owned ? "http://127.0.0.1:5000/" : nil))
+    precondition(local.openURL(isLocal: false) == nil && MobilePreview(local) == nil)
+    let routed = try report([serve, "p42\ncnode\nn127.0.0.1:5000", "", String(decoding: json, as: UTF8.self)])
+    precondition(routed.previews.compactMap(MobilePreview.init).count == (owned ? 1 : 0))
+}

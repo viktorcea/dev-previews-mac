@@ -39,7 +39,7 @@ del rows[0]["hostingProvider"]  # Older helper
 with tempfile.TemporaryDirectory() as tmp:
     binary = f"{tmp}/test"
     subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "Sources/PreviewSnapshot.swift",
-                    "Sources/PreviewLinkIcon.swift", "Sources/StatusClient.swift", "Tests/main.swift",
+                    "Sources/PreviewLinkIcon.swift", "Sources/StatusClient.swift", "Sources/ProjectFolder.swift", "Tests/main.swift",
                     "-o", binary], check=True)
     mobile = json.loads(subprocess.check_output([binary], input=json.dumps(rows).encode()))
 

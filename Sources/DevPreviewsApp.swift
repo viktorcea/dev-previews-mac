@@ -4,6 +4,9 @@ import SwiftUI
 
 @main
 struct DevPreviewsApp {
+    static let testLabel = CommandLine.arguments.contains("--test-label")
+    static let menuName = testLabel ? "Dev Previews Test" : "Dev Previews"
+
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
@@ -83,17 +86,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var badgeSubscription: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let item = NSStatusBar.system.statusItem(withLength: DevPreviewsApp.testLabel ? NSStatusItem.variableLength : NSStatusItem.squareLength)
         self.item = item
         if let button = item.button {
-            button.image = PreviewArtwork.glyph
+            if DevPreviewsApp.testLabel {
+                button.title = "Test"
+            } else {
+                button.image = PreviewArtwork.glyph
+            }
             let badge = PreviewStatusBadge(frame: button.bounds)
             badge.autoresizingMask = [.width, .height]
             badge.setAccessibilityElement(false)
             button.addSubview(badge)
             badgeSubscription = store.$hasRunningPreview.removeDuplicates().sink { [weak button, weak badge] running in
-                badge?.isHidden = !running
-                let label = running ? "Dev Previews, previews running" : "Dev Previews"
+                badge?.isHidden = !running || DevPreviewsApp.testLabel
+                let label = DevPreviewsApp.menuName + (running ? ", previews running" : "")
                 button?.toolTip = label
                 button?.setAccessibilityLabel(label)
             }

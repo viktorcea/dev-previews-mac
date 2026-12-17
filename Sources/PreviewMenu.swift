@@ -66,7 +66,7 @@ struct PreviewMenu: View {
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Dev Previews").font(.headline)
+                Text(DevPreviewsApp.menuName).font(.headline)
                 hostLabel
             }
             Spacer(minLength: 8)
@@ -111,7 +111,7 @@ struct PreviewMenu: View {
                     }
                 }
                 Divider()
-                Button("Quit Dev Previews") { NSApplication.shared.terminate(nil) }
+                Button("Quit " + DevPreviewsApp.menuName) { NSApplication.shared.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -327,7 +327,7 @@ struct PreviewMenu: View {
                     }
                     if let liveURL = preview.liveURL {
                         Divider()
-                        if let privateURL = preview.urls.first {
+                        if let privateURL = preview.openURL(isLocal: store.isLocal) {
                             Button("Copy private URL") { store.copy(privateURL) }
                         }
                         Button("Copy live URL") { store.copy(liveURL) }
@@ -353,11 +353,12 @@ struct PreviewMenu: View {
     }
 
     private func linkActions(for preview: DevPreview) -> some View {
-        HStack(spacing: 4) {
+        let link = preview.openURL(isLocal: store.isLocal)
+        return HStack(spacing: 4) {
             Group {
-                if let privateURL = preview.urls.first {
-                    openLink(privateURL, icon: .server, title: "Open private preview", name: preview.name)
-                        .disabled(!preview.isListening || store.error != nil)
+                if let privateURL = link {
+                    openLink(privateURL, icon: .server, title: preview.urls.isEmpty ? "Open on this Mac" : "Open private preview", name: preview.name)
+                        .disabled(!preview.isListening || preview.managed?.conflictingListener == true || store.error != nil)
                 } else {
                     Color.clear.accessibilityHidden(true)
                 }
@@ -367,7 +368,7 @@ struct PreviewMenu: View {
             Group {
                 if let liveURL = preview.liveURL {
                     openLink(liveURL, icon: .live(preview.provider(for: liveURL)), title: "Open live site", name: preview.name)
-                } else if let privateURL = preview.urls.first {
+                } else if let privateURL = link {
                     Button { store.copy(privateURL) } label: {
                         Group {
                             if store.copiedLink == privateURL {

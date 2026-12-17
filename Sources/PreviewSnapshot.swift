@@ -49,6 +49,12 @@ struct DevPreview: Identifiable, Sendable {
 
     var id: Int { port }
 
+    func openURL(isLocal: Bool) -> URL? {
+        if let route = urls.first { return route }
+        guard isLocal, isListening, managed?.ownsPort == true else { return nil }
+        return URL(string: "http://127.0.0.1:\(port)/")
+    }
+
     func provider(for url: URL) -> HostingProvider {
         HostingProvider(managed?.hostingProvider, url: url)
     }
@@ -70,7 +76,8 @@ struct MobilePreview: Encodable {
     let hostingProvider: HostingProvider?
 
     init?(_ preview: DevPreview) {
-        guard preview.managed?.mobile == true, preview.isListening, let url = preview.urls.first else { return nil }
+        guard preview.managed?.mobile == true, preview.isListening,
+              preview.managed?.conflictingListener == false, let url = preview.urls.first else { return nil }
         name = preview.name
         privateURL = url
         liveURL = preview.liveURL

@@ -21,15 +21,23 @@ enum ProjectFolder: Sendable {
         }
     }
 
+    static func matches(_ source: URL, share: URL) -> Bool {
+        let slash = CharacterSet(charactersIn: "/")
+        let dot = CharacterSet(charactersIn: ".")
+        return source.scheme?.lowercased() == "smb" &&
+            source.host?.lowercased().trimmingCharacters(in: dot) ==
+                share.host?.lowercased().trimmingCharacters(in: dot) &&
+            source.path.trimmingCharacters(in: slash).lowercased() ==
+                share.path.trimmingCharacters(in: slash).lowercased()
+    }
+
     static func mountedShare(for share: URL) -> URL? {
         let key = URLResourceKey.volumeURLForRemountingKey
         let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [key], options: []) ?? []
         return volumes.first { volume in
             guard let source = try? volume.resourceValues(forKeys: [key]).volumeURLForRemounting,
                   source.scheme?.lowercased() == "smb" else { return false }
-            return source.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) ==
-                share.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) &&
-                source.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() == "archive"
+            return matches(source, share: share)
         }
     }
 

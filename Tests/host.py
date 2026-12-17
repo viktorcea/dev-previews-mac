@@ -36,4 +36,33 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp), pat
         index = runpy.run_path("host/preview-index")
     html = index["render_row"]({"name": "<demo>", "privateURL": "https://host.example.ts.net:4301/"})
     assert "&lt;demo&gt;" in html and "<demo>" not in html
+
+
+    # Exercise the real Git clone and placement code with a local origin only.
+    import subprocess
+    source = Path(tmp) / "fixture"
+    source.mkdir()
+    env = catalog["ENV"]
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{source.as_uri()}.insteadOf",
+               GIT_CONFIG_VALUE_0="https://github.com/example/playground.git",
+               GIT_ALLOW_PROTOCOL="file")
+    for args in (["init", "-b", "main"],
+                 ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+                  "commit", "--allow-empty", "-m", "Sample"]):
+        subprocess.run(["git", *args], cwd=source, env=env, capture_output=True, check=True)
+    repo = "example/playground"
+    repos = {repo: "main"}
+    registry.write_text("[]")
+    assert catalog["catalog"](repos)[0]["directory"] is None
+    assert not catalog["CODE"].exists()
+    result = catalog["clone"](repo, "main", repos, False)
+    assert Path(result["directory"]).joinpath(".git").is_dir()
+    assert catalog["catalog"](repos) == [result]
+    try:
+        catalog["clone"](repo, "main", repos, False)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Existing checkout accepted")
 print("Host checks passed")
