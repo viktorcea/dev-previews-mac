@@ -1,6 +1,6 @@
 # Credits and release status
 
-Dev Previews is a private review build. Public distribution and license selection are pending. No redistribution license has been granted for this draft.
+Dev Previews is available as a source build. No open-source license has been granted for the original code or artwork. Third-party materials retain their own terms.
 
 - [Port Menu](https://github.com/wieandteduard/port-menu) by Eduard Wieandt inspired the menu bar approach.
 - The server and copy glyphs are based on [Lucide](https://lucide.dev/). See the [license notices](lucide-license.txt).

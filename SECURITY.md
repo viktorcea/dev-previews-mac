@@ -10,4 +10,4 @@ Dev Previews runs with the privileges of your signed-in macOS account. Only use 
 - **Backups.** Optional. The host encrypts the registry and Serve configuration before writing to iCloud Drive. Keep the decryption key and any restored files private. Snapshot filenames reveal timing. The receipt is an empty file named for the snapshot. It indicates a successful check by the recovery workflow, but anyone with write access to the sync folder could create or remove one. It does not authenticate the recovery Mac or guarantee the current file is intact. Test a restore from local History.
 - **Sharing a report.** Remove hostnames, usernames, paths, project names, IPs and credentials. Never post a real registry, backup, key or raw status dump. Reproduce issues with synthetic data.
 
-During private review, report security concerns directly to the maintainer through the channel used for your invitation. Avoid public issues for sensitive reports.
+[Report a vulnerability privately on GitHub](https://github.com/viktorcea/dev-previews-mac/security/advisories/new). Avoid public issues for sensitive reports.
